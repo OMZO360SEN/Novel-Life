@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 900">
+  <rect width="600" height="900" fill="#2a0c08"/>
+  <rect x="36" y="36" width="528" height="828" fill="none" stroke="#e39b4a" stroke-width="2"/>
+  <path d="M160 700 L220 380 L300 250 L380 380 L440 700 Z" fill="#5a1a10"/>
+  <path d="M250 700 L300 420 L350 700 Z" fill="#e07a4a"/>
+  <circle cx="300" cy="160" r="36" fill="#1a0508" stroke="#e08b8b"/>
+  <text x="300" y="800" text-anchor="middle" fill="#f6ead7" font-family="Palatino, serif" font-size="28">La nuit de BlueSky</text>
+</svg>
