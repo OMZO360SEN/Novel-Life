@@ -1112,7 +1112,7 @@ export const askIris = createServerFn({ method: "POST" })
       select title, kind, views, is_paid from works where status = 'published' order by views desc limit 8
     `;
     const catalog = works.map((row) => `${row.title} — ${row.kind} — ${row.views} lectures — ${row.is_paid ? "payant" : "gratuit"}`).join("\n");
-    const prompt = `You are Iris, editorial assistant of OMZO. Reply in ${LANG_NAME[data.lang]}. Be brief. Never invent statistics. Never say a real bank charge happened. Flagship series: Broken World Chronicles by OMZO 360 SEN.\nCatalog:\n${catalog}\nRole: ${me.role}\n\n${data.messages.map((item) => `${item.role}: ${item.content}`).join("\n")}`;
+    const prompt = `You are Iris, editorial assistant of Novel Life. Reply in ${LANG_NAME[data.lang]}. Be brief. Never invent statistics. Never say a real bank charge happened. Flagship series: Broken World Chronicles by OMZO 360 SEN.\nCatalog:\n${catalog}\nRole: ${me.role}\n\n${data.messages.map((item) => `${item.role}: ${item.content}`).join("\n")}`;
     const answer = await grok(prompt, 500);
     if (!answer.ok) return { ok: false as const, error: answer.error };
     return { ok: true as const, text: answer.text };

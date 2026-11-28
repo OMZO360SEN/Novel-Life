@@ -11,8 +11,8 @@ export const Route = createRootRoute({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "OMZO — Broken World Chronicles" },
-      { name: "description", content: "Maison d’édition OMZO. Light novels, livres et mangas. Broken World Chronicles en lecture intégrale." },
+      { title: "Novel Life" },
+      { name: "description", content: "Novel Life. Light novels, livres et mangas. Broken World Chronicles en lecture intégrale." },
       { name: "theme-color", content: "#07101c" },
     ],
     links: [

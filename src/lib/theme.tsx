@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 
 export const THEMES = ["night", "meadow", "ocean", "spring", "summer", "autumn", "winter"] as const;
 export type ThemeId = (typeof THEMES)[number];
@@ -13,10 +13,15 @@ function isTheme(v: string | null): v is ThemeId {
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<ThemeId>("night");
-  useEffect(() => {
+  useLayoutEffect(() => {
     const saved = localStorage.getItem("omzo-theme");
-    if (isTheme(saved)) setThemeState(saved);
+    const next = isTheme(saved) ? saved : "night";
+    setThemeState(next);
+    document.documentElement.dataset.theme = next;
   }, []);
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
   const setTheme = (next: ThemeId) => {
     setThemeState(next);
     localStorage.setItem("omzo-theme", next);

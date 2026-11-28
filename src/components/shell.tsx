@@ -4,7 +4,8 @@ import { BookOpen, Bot, House, Newspaper, PenLine, Shield } from "lucide-react";
 import { SignedIn, SignedOut, UserButton } from "@/lib/auth/gates";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { useI18n } from "@/lib/i18n";
-import { THEMES, useTheme, type ThemeId } from "@/lib/theme";
+import { useTheme } from "@/lib/theme";
+import { ThemeDeck, WorldScene } from "@/components/world";
 import type { Lang, Role } from "@/lib/catalog-types";
 import { touchProfile } from "@/lib/omzo.functions";
 
@@ -24,6 +25,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const { user, isPending } = useCurrentUserState();
   const [role, setRole] = useState<Role | null>(null);
   const [open, setOpen] = useState(false);
+  const [themesOpen, setThemesOpen] = useState(false);
 
   useEffect(() => {
     if (!user) {
@@ -53,15 +55,15 @@ export function Shell({ children }: { children: ReactNode }) {
 
   return (
     <div className="dock min-h-screen">
-      {theme === "night" ? <div className="stars" aria-hidden /> : null}
-      <header className="sticky top-0 z-20 border-b border-border bg-bg/90 backdrop-blur">
+      <WorldScene theme={theme} />
+      <header className="sticky top-0 z-20 border-b border-border bg-bg/75 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3">
-          <Link to="/" className="flex items-center gap-2 font-display text-xl">
+          <Link to="/" className="flex shrink-0 items-center gap-2 whitespace-nowrap font-display text-lg sm:text-xl">
             <svg viewBox="0 0 32 32" className="mark text-primary" aria-hidden>
               <path d="M16 2 L29 16 L16 30 L3 16 Z" fill="none" stroke="currentColor" strokeWidth="1.6" />
               <path d="M16 8 L22 16 L16 24 L10 16 Z" fill="currentColor" />
             </svg>
-            OMZO
+            Novel Life
           </Link>
           <nav className="ml-4 hidden items-center gap-4 md:flex">
             {links.slice(1).map((item) => (
@@ -92,19 +94,14 @@ export function Shell({ children }: { children: ReactNode }) {
                 <option value="es">ES</option>
                 <option value="ja">JA</option>
               </select>
-              <label className="sr-only" htmlFor="theme">{t("themeLabel")}</label>
-              <select
-                id="theme"
-                className="field field-sm max-w-40"
-                value={theme}
-                onChange={(event) => setTheme(event.target.value as ThemeId)}
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                aria-expanded={themesOpen}
+                onClick={() => setThemesOpen((v) => !v)}
               >
-                {THEMES.map((id) => (
-                  <option key={id} value={id}>
-                    {t(THEME_KEY[id])}
-                  </option>
-                ))}
-              </select>
+                {t(THEME_KEY[theme])}
+              </button>
             </div>
             {isPending ? <span className="inline-block h-8 w-8 rounded-full bg-border" /> : null}
             <SignedOut>
@@ -120,6 +117,18 @@ export function Shell({ children }: { children: ReactNode }) {
             </button>
           </div>
         </div>
+        {themesOpen ? (
+          <div className="absolute right-4 top-[calc(100%+0.35rem)] z-30 hidden w-[min(40rem,calc(100vw-2rem))] md:block">
+            <ThemeDeck
+              theme={theme}
+              label={(id) => t(THEME_KEY[id])}
+              onPick={(id) => {
+                setTheme(id);
+                setThemesOpen(false);
+              }}
+            />
+          </div>
+        ) : null}
         {open ? (
           <div className="grid gap-2 border-t border-border px-4 py-3 md:hidden">
             <label className="sr-only" htmlFor="lang-m">{t("langLabel")}</label>
@@ -134,19 +143,15 @@ export function Shell({ children }: { children: ReactNode }) {
               <option value="es">Español</option>
               <option value="ja">日本語</option>
             </select>
-            <label className="sr-only" htmlFor="theme-m">{t("themeLabel")}</label>
-            <select
-              id="theme-m"
-              className="field"
-              value={theme}
-              onChange={(event) => setTheme(event.target.value as ThemeId)}
-            >
-              {THEMES.map((id) => (
-                <option key={id} value={id}>
-                  {t(THEME_KEY[id])}
-                </option>
-              ))}
-            </select>
+            <p className="text-sm text-muted">{t("themeLabel")}</p>
+            <ThemeDeck
+              theme={theme}
+              label={(id) => t(THEME_KEY[id])}
+              onPick={(id) => {
+                setTheme(id);
+                setOpen(false);
+              }}
+            />
             <Link to="/bibliotheque" onClick={() => setOpen(false)}>{t("navLibrary")}</Link>
             {role === "admin" ? (
               <Link to="/admin" onClick={() => setOpen(false)} className="text-accent">{t("navAdmin")}</Link>

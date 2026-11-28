@@ -1,4 +1,4 @@
-# OMZO — Broken World Chronicles
+# Novel Life
 
 Maison de lecture pour les light novels, livres et mangas. Les trois volumes de *Broken World Chronicles* sont dans le site.
 
