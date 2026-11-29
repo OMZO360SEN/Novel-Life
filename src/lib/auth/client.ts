@@ -206,6 +206,84 @@ function waitForPopupToken(popup: Window): Promise<string | null> {
   });
 }
 
+// ── Email / password ─────────────────────────────────────────────────────────
+
+export type AuthResult = { ok: true } | { ok: false; message: string };
+
+const ERROR_MESSAGES: Record<string, string> = {
+  INVALID_EMAIL_OR_PASSWORD: "Email ou mot de passe incorrect.",
+  INVALID_PASSWORD: "Email ou mot de passe incorrect.",
+  USER_NOT_FOUND: "Aucun compte n’existe avec cet email.",
+  USER_ALREADY_EXISTS: "Un compte existe déjà avec cet email. Connectez-vous.",
+  USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL: "Un compte existe déjà avec cet email. Connectez-vous.",
+  INVALID_EMAIL: "Adresse email invalide.",
+  PASSWORD_TOO_SHORT: "Le mot de passe doit contenir au moins 8 caractères.",
+  PASSWORD_TOO_LONG: "Le mot de passe est trop long.",
+  INVALID_ORIGIN: "Origine refusée par le serveur d’authentification (domaine non autorisé).",
+  DATABASE_UNAVAILABLE: "La base de données est inaccessible. Vérifiez DATABASE_URL et réessayez.",
+  AUTH_SERVER_ERROR: "Erreur interne du serveur d’authentification.",
+  FAILED_TO_CREATE_USER: "Impossible de créer le compte (erreur base de données).",
+  FAILED_TO_CREATE_SESSION: "Impossible d’ouvrir la session (erreur base de données).",
+};
+
+type AuthError = { code?: string; message?: string; status?: number; statusText?: string };
+
+function describeAuthError(error: AuthError): string {
+  if (error.code && ERROR_MESSAGES[error.code]) return ERROR_MESSAGES[error.code];
+  if (error.status === 403) return ERROR_MESSAGES.INVALID_ORIGIN;
+  if (error.status === 429) return "Trop de tentatives. Patientez une minute puis réessayez.";
+  if (error.status && error.status >= 500) {
+    return `Erreur serveur (${error.status}). ${error.message ?? "Réessayez dans un instant."}`;
+  }
+  return error.message || "La connexion a échoué. Réessayez.";
+}
+
+/** Inside an iframe (e.g. a preview), cookies are partitioned — use the bearer token. */
+function isFramed(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
+async function runEmailAuth(
+  call: (onSuccess: (ctx: { response: Response }) => void) => Promise<{ error: AuthError | null }>,
+): Promise<AuthResult> {
+  try {
+    const { error } = await call((ctx) => {
+      const token = ctx.response.headers.get("set-auth-token");
+      if (token && isFramed()) setBearerToken(token);
+    });
+    if (error) return { ok: false, message: describeAuthError(error) };
+    await authClient.getSession().catch(() => undefined);
+    return { ok: true };
+  } catch (err) {
+    console.error("[auth] request failed:", err);
+    return {
+      ok: false,
+      message: "Impossible de joindre le serveur. Vérifiez votre connexion internet et réessayez.",
+    };
+  }
+}
+
+export function signInWithEmail(email: string, password: string): Promise<AuthResult> {
+  return runEmailAuth((onSuccess) =>
+    authClient.signIn.email({ email, password }, { onSuccess }),
+  );
+}
+
+export function signUpWithEmail(
+  name: string,
+  email: string,
+  password: string,
+): Promise<AuthResult> {
+  return runEmailAuth((onSuccess) =>
+    authClient.signUp.email({ name, email, password }, { onSuccess }),
+  );
+}
+
 /**
  * Sign out of THIS app's local session, clear the preview token, then redirect.
  *
