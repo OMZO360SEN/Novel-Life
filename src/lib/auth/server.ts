@@ -33,7 +33,7 @@ import { betterAuth } from "better-auth";
 import { bearer, genericOAuth } from "better-auth/plugins";
 import { tanstackStartCookies } from "better-auth/tanstack-start";
 import { getCookie } from "@tanstack/react-start/server";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { Pool } from "pg";
 import { ensureDbReady, getPglite } from "../db";
 import { emailAndPasswordEnabled } from "./email-password";
@@ -47,8 +47,11 @@ import {
   PREVIEW_CLIENT_SECRET,
 } from "./preview";
 
-// Kick (and share) PGLite bootstrap as soon as the auth server module loads.
-void ensureDbReady();
+// Kick (and share) DB bootstrap + migrations as soon as the auth server module
+// loads. Failures are retried per request by the `/api/auth/*` route.
+ensureDbReady().catch((err) => {
+  console.error("[auth] database bootstrap failed:", err);
+});
 
 /**
  * Preview secret must outlive module reloads: PGLite (and its session rows) is
@@ -103,27 +106,90 @@ const LOCAL_DEV_ORIGINS: string[] = [
   "http://127.0.0.1:8080",
   "http://[::1]:8080",
 ];
+// Vercel deployments: system env vars carry the deployment, branch and
+// production hostnames (production may be a custom domain). Without these the
+// dynamic baseURL fell back to localhost and every sign-in POST from the live
+// site was rejected as "Invalid origin".
+const vercelHosts: string[] = [
+  env("VERCEL_URL"),
+  env("VERCEL_BRANCH_URL"),
+  env("VERCEL_PROJECT_PRODUCTION_URL"),
+].filter((h): h is string => Boolean(h));
+// Optional comma-separated extra hosts (e.g. a custom domain not yet primary).
+const extraHosts: string[] = (env("AUTH_ALLOWED_HOSTS") ?? "")
+  .split(",")
+  .map((h) => h.trim())
+  .filter(Boolean);
+const deployedHosts: string[] = [...vercelHosts, ...extraHosts, "*.vercel.app"];
+
+const productionFallback = env("VERCEL_PROJECT_PRODUCTION_URL")
+  ? `https://${env("VERCEL_PROJECT_PRODUCTION_URL")}`
+  : "http://localhost:8080";
+
 const baseURL = explicitBaseURL ?? {
   // Include loopback hosts so dynamic baseURL resolves for local email/password
   // (not only the preview wildcard).
-  allowedHosts: [...previewAllowedHosts, "localhost", "127.0.0.1", "[::1]"],
+  allowedHosts: [
+    ...previewAllowedHosts,
+    ...deployedHosts,
+    "*.vusercontent.net",
+    "localhost",
+    "127.0.0.1",
+    "[::1]",
+  ],
   // `auto` → trust both http:// and https:// expansions of allowedHosts
   // (preview is https; local dev is http).
   protocol: "auto" as const,
-  fallback: "http://localhost:8080",
+  fallback: productionFallback,
 };
 
+const staticTrustedOrigins: string[] = [
+  ...(explicitBaseURL ? [explicitBaseURL] : []),
+  ...[...previewAllowedHosts, ...deployedHosts, "*.vusercontent.net"].flatMap((host) => [
+    host,
+    `https://${host}`,
+  ]),
+  ...LOCAL_DEV_ORIGINS,
+];
+
+/** The origin the browser actually requested (same-origin is always safe). */
+function requestOrigin(request?: Request): string | null {
+  if (!request) return null;
+  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  if (!host) return null;
+  const proto =
+    request.headers.get("x-forwarded-proto") ?? new URL(request.url).protocol.replace(":", "");
+  return `${proto}://${host.split(",")[0].trim()}`;
+}
+
 // Origins Better Auth accepts on credentialed POSTs (sign-up/sign-in, etc.).
-// Missing entries here surface as FORBIDDEN "Invalid origin".
-const trustedOrigins: string[] = explicitBaseURL
-  ? [explicitBaseURL, ...LOCAL_DEV_ORIGINS]
-  : [
-      // Host wildcards (matched against Origin's host)
-      ...previewAllowedHosts,
-      // Full-origin wildcards (matched against Origin)
-      ...previewAllowedHosts.flatMap((host) => [`https://${host}`, `http://${host}`]),
-      ...LOCAL_DEV_ORIGINS,
-    ];
+// Missing entries here surface as FORBIDDEN "Invalid origin". The request's
+// own origin is included so a custom domain works without extra config — the
+// check then only passes for genuinely same-origin requests.
+const trustedOrigins = (request?: Request): string[] => {
+  const own = requestOrigin(request);
+  return own ? [...staticTrustedOrigins, own] : staticTrustedOrigins;
+};
+
+/**
+ * Signing secret. Must be identical on every serverless instance, otherwise a
+ * session created on one instance is rejected by the next. Prefer an explicit
+ * BETTER_AUTH_SECRET; when a real database is configured but no secret is set,
+ * derive a stable one from the (already secret) connection string.
+ */
+function resolveAuthSecret(): string {
+  const explicit = env("BETTER_AUTH_SECRET");
+  if (explicit) return explicit;
+  const dbUrl = env("DATABASE_URL");
+  if (dbUrl) {
+    console.warn(
+      "[auth] BETTER_AUTH_SECRET is not set — deriving one from DATABASE_URL. " +
+        "Add BETTER_AUTH_SECRET to the project env vars for a dedicated secret.",
+    );
+    return createHash("sha256").update(`novel-life-better-auth:${dbUrl}`).digest("hex");
+  }
+  return previewAuthSecret();
+}
 
 const databaseUrl = env("DATABASE_URL");
 
@@ -176,7 +242,7 @@ export const auth = betterAuth({
   baseURL,
   // Deployed apps inject BETTER_AUTH_SECRET. Preview: process-stable secret on
   // globalThis so HMR doesn't invalidate PGLite-backed sessions (see above).
-  secret: env("BETTER_AUTH_SECRET") ?? previewAuthSecret(),
+  secret: resolveAuthSecret(),
   database,
 
   // CSRF / origin check for credentialed auth POSTs (email sign-up/sign-in, …).
@@ -211,7 +277,9 @@ export const auth = betterAuth({
   session: { cookieCache: { enabled: true, maxAge: 300 } },
 
   // Local email/password — toggled only via `./email-password` (not a plugin).
-  ...(emailAndPasswordEnabled ? { emailAndPassword: { enabled: true } } : {}),
+  ...(emailAndPasswordEnabled
+    ? { emailAndPassword: { enabled: true, minPasswordLength: 8, autoSignIn: true } }
+    : {}),
 
   // `__Host-` prefixed cookies: the browser REFUSES any same-named cookie that
   // carries a `Domain` attribute, so a sibling `*.grok.me` app cannot "toss" a
