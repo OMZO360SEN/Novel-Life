@@ -68,6 +68,11 @@ function AdminPage() {
         {board.users.map((person) => (
           <div key={person.user_id} className="panel flex flex-wrap items-center justify-between gap-3 p-4">
             <p className="font-display text-xl">{person.display_name}</p>
+            {person.is_owner ? (
+              <p className="text-sm text-muted">
+                {t("adminRole")} · <span className="text-foreground">{t("roleAdmin")}</span>
+              </p>
+            ) : (
             <label className="text-sm text-muted">
               {t("adminRole")}
               <select
@@ -84,9 +89,9 @@ function AdminPage() {
               >
                 <option value="reader">{t("roleReader")}</option>
                 <option value="author">{t("roleAuthor")}</option>
-                <option value="admin">{t("roleAdmin")}</option>
               </select>
             </label>
+            )}
           </div>
         ))}
       </section>

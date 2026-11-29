@@ -349,15 +349,39 @@ async function runSeed() {
   `;
 }
 
+async function isOwner(sql: Sql, userId: string) {
+  const { ownerEmail } = await import("./owner.server");
+  const rows = await sql<{ ok: boolean }>`
+    select exists(select 1 from "user" where id = ${userId} and lower(email) = ${ownerEmail()}) as ok
+  `;
+  return rows[0]?.ok === true;
+}
+
+// Admin is never trusted from the stored column alone: only the owner email is admin,
+// and any other account still marked admin is treated (and repaired) as a reader.
+function effectiveRole(stored: string | undefined, owner: boolean): Role {
+  if (owner) return "admin";
+  return stored === "author" ? "author" : "reader";
+}
+
 async function profile(sql: Sql, userId: string, name: string) {
+  const owner = await isOwner(sql, userId);
   const existing = await sql<{ role: string; display_name: string; bio: string }>`
     select role, display_name, bio from profiles where user_id = ${userId}
   `;
-  if (existing[0]) return existing[0];
-  const count = await sql<{ c: number }>`select count(*)::int as c from profiles`;
-  const role: Role = (count[0]?.c ?? 0) === 0 ? "admin" : "reader";
+  if (existing[0]) {
+    const role = effectiveRole(existing[0].role, owner);
+    if (role !== existing[0].role) {
+      await sql`update profiles set role = ${role} where user_id = ${userId}`;
+    }
+    return { ...existing[0], role };
+  }
+  const role: Role = owner ? "admin" : "reader";
   const display = plain(name, 80) || "Lecteur";
-  await sql`insert into profiles (user_id, display_name, role) values (${userId}, ${display}, ${role})`;
+  await sql`
+    insert into profiles (user_id, display_name, role) values (${userId}, ${display}, ${role})
+    on conflict (user_id) do nothing
+  `;
   return { role, display_name: display, bio: "" };
 }
 
@@ -365,9 +389,9 @@ function owns(role: string, authorId: string, userId: string) {
   return authorId === userId || (role === "admin" && authorId === HOUSE);
 }
 
-async function roleOf(sql: Sql, userId: string) {
+async function roleOf(sql: Sql, userId: string): Promise<Role> {
   const rows = await sql<{ role: string }>`select role from profiles where user_id = ${userId}`;
-  return rows[0]?.role ?? "reader";
+  return effectiveRole(rows[0]?.role, await isOwner(sql, userId));
 }
 
 function langOf(value: string): Lang {
@@ -942,8 +966,20 @@ export const adminBoard = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     const sql = await getSql();
     if ((await roleOf(sql, context.userId)) !== "admin") throw new Error("Interdit");
-    const users = await sql<{ user_id: string; display_name: string; role: string }>`
-      select user_id, display_name, role from profiles order by created_at
+    const { ownerEmail } = await import("./owner.server");
+    const users = await sql<{ user_id: string; display_name: string; role: string; is_owner: boolean }>`
+      select
+        p.user_id,
+        p.display_name,
+        case
+          when lower(u.email) = ${ownerEmail()} then 'admin'
+          when p.role = 'author' then 'author'
+          else 'reader'
+        end as role,
+        coalesce(lower(u.email) = ${ownerEmail()}, false) as is_owner
+      from profiles p
+      left join "user" u on u.id = p.user_id
+      order by p.created_at
     `;
     const submissions = await sql<{
       id: string; user_id: string; author_name: string; title: string; kind: string; pitch: string; status: string;
@@ -961,13 +997,14 @@ export const setRole = createServerFn({ method: "POST" })
   .validator((input: unknown) => {
     const o = (input ?? {}) as Record<string, unknown>;
     const userId = typeof o.userId === "string" ? o.userId : "";
-    const role = o.role === "reader" || o.role === "author" || o.role === "admin" ? o.role : "";
+    const role = o.role === "reader" || o.role === "author" ? o.role : "";
     if (!userId || !role) throw new Error("Rôle");
     return { userId, role };
   })
   .handler(async ({ context, data }) => {
     const sql = await getSql();
     if ((await roleOf(sql, context.userId)) !== "admin") throw new Error("Interdit");
+    if (await isOwner(sql, data.userId)) throw new Error("Interdit");
     await sql`update profiles set role = ${data.role} where user_id = ${data.userId}`;
     return { ok: true };
   });
